@@ -1,0 +1,11 @@
+#cloud-config
+hostname: srv01
+users:
+  - name: admin
+    groups: [sudo]
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFW8DDjOQ1TBglXcACk8IGNUrOLBJp2n0QkYDlgRln0g srv-linux-01
+package_update: true
+packages: [htop, curl]
