@@ -1,7 +1,7 @@
 #cloud-config
 hostname: srv01
 users:
-  - name: admin
+  - name: sysadmin
     groups: [sudo]
     shell: /bin/bash
     sudo: ALL=(ALL) NOPASSWD:ALL
