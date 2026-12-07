@@ -9,9 +9,9 @@ users:
       - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFW8DDjOQ1TBglXcACk8IGNUrOLBJp2n0QkYDlgRln0g srv-linux-01
 package_update: true
 packages: [htop, curl]
-writes_files:
-  - path: /etc/ssh/sshd_config.d/10-hardening.conf
-    owner : root:root
+write_files:
+  - path: /etc/ssh/sshd_config.d/05-hardening.conf
+    owner: root:root
     permissions: '0644'
     content: |
       # Durcissement SSH - homelab-as-code
