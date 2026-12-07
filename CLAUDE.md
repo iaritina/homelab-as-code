@@ -30,17 +30,17 @@ Contexte et mémoire du projet d'apprentissage **Administration système & rése
 | Docker | 172.17–19.0.0/16 |
 | **Réseau du lab** | `lab-net` — 10.10.10.0/24, NAT, bridge `virbr10`, passerelle 10.10.10.1, DHCP .100–.200, autostart |
 | Image de base | `noble-base.img` (Ubuntu 24.04 cloud image) — **ne pas supprimer** (backing file des VM) |
-| VM | `srv01` — disque `srv01.qcow2` en copy-on-write, créée via `virt-install --import --cloud-init` ; dernière IP DHCP : 10.10.10.122 |
+| VM | `srv01` — utilisateur `sysadmin` (sudo), disque `/var/lib/libvirt/images/srv01.qcow2` en copy-on-write, recréée par `lab/vms/create-srv01.sh` ; IP DHCP variable (dernière : 10.10.10.130) |
 
 ## 4. Structure du dépôt
 
 ```
 homelab-as-code/
 ├── CLAUDE.md        # ce fichier
-├── notes/           # notes de cours, récaps de journées (J01, J02…)
+├── notes/           # récaps de journées (J01.md, J02.md…)
 └── lab/
     ├── network/     # définitions XML des réseaux libvirt (lab-net…)
-    └── vms/         # user-data cloud-init, scripts de création de VM
+    └── vms/         # srv01-user-data.yaml (cloud-init), create-srv01.sh
 ```
 
 ## 5. Méthode de travail (règles pour Claude)
@@ -59,9 +59,10 @@ Statut : ✅ fait · 🟡 en cours · ⬜ à faire
 ### Phase 1 — Fondations Linux & réseau
 - ✅ J01 : révision réseau (IP/CIDR, passerelle, DNS, NAT, plages privées), calcul de sous-réseaux
 - ✅ J01 : réseau libvirt `lab-net` + VM `srv01` via cloud-init
-- 🟡 **J02 : accès SSH à srv01 (bloqué, voir §7)**
-- ⬜ Durcissement SSH (`/etc/ssh/sshd_config.d/99-hardening.conf` : `PasswordAuthentication no`, `PermitRootLogin no`)
-- ⬜ Script `lab/vms/create-srv01.sh` (recréation reproductible de la VM)
+- ✅ J02 : accès SSH à srv01 (conflit avec le groupe `admin` → utilisateur `sysadmin`)
+- ✅ J02 : durcissement SSH (`/etc/ssh/sshd_config.d/05-hardening.conf`), automatisé via `write_files` cloud-init
+- ✅ J02 : script `lab/vms/create-srv01.sh` (recréation idempotente, testé)
+- ⬜ **J03 : réservation DHCP (IP fixe pour srv01 dans `lab-net`)**
 - ⬜ Utilisateurs, groupes, permissions, sudo
 - ⬜ systemd (services, timers), journald, logs
 - ⬜ Paquets, disques, LVM, montage
@@ -83,25 +84,11 @@ Statut : ✅ fait · 🟡 en cours · ⬜ à faire
 ### Phase 4 — Cloud
 - ⬜ AWS (VPC, EC2, IAM, S3) — quand le budget le permet
 
-## 7. Problème en cours (à reprendre en priorité)
+## 7. Points ouverts
 
-**Symptôme** : `ssh` vers srv01 → `Permission denied (publickey)`.
-
-**Déjà vérifié** :
-- La clé proposée par le client (SHA256:wU5oCM…) = clé du YAML cloud-init = `~/.ssh/id_ed25519.pub`.
-- VM recréée deux fois : même résultat.
-- Au boot : `cloud-init-local`, `cloud-init`, `cloud-config` en **failed** ; module `ssh_authkey_fingerprints` en échec → l'utilisateur `admin` n'a probablement pas été créé.
-
-**Hypothèse principale (à prouver)** : le nom `admin` entre en conflit avec le groupe système `admin` d'Ubuntu (`useradd: group admin exists`).
-
-**Commandes de vérification** :
-```bash
-sudo apt install -y libguestfs-tools
-sudo virt-cat -d srv01 /var/log/cloud-init.log | grep -iE "useradd|failed to create|group admin|Traceback"
-sudo virt-cat -d srv01 /etc/group | grep -E "^admin:"
-```
-
-**Correction si confirmée** : renommer l'utilisateur (ex. `sysadmin`) dans le user-data, recréer srv01, mettre à jour `~/.ssh/config`, puis `ssh-keygen -R <ancienne IP>`.
+- L'IP de srv01 change à chaque recréation → réservation DHCP dans `lab-net` (J03).
+- 117 mises à jour en attente sur srv01 → partie « Paquets ». Ne pas lancer `do-release-upgrade`.
+- Script : ajouter `cloud-init schema -c` sur le user-data et `ssh-keygen -R` de l'ancienne IP.
 
 ## 8. Journal des séances
 
@@ -109,7 +96,7 @@ sudo virt-cat -d srv01 /etc/group | grep -E "^admin:"
 |---|---|---|
 | J01 | 29/11/2026 | Révision réseau, sous-réseaux, `lab-net`, image de base, srv01 créée. Blocage SSH. |
 | — | 30/11 → 06/12 | Pause (manque de temps). |
-| J02 | 07/12/2026 | Reprise : diagnostic SSH/cloud-init. |
+| J02 | 07/12/2026 | Blocage SSH résolu (`admin` → `sysadmin`), durcissement SSH, script `create-srv01.sh` testé. Récap : `notes/J02.md`. |
 
 ## 9. Points à retenir
 
@@ -117,3 +104,8 @@ sudo virt-cat -d srv01 /etc/group | grep -E "^admin:"
 - /29 = 8 adresses, 6 hôtes utilisables (réseau + broadcast exclus).
 - Supprimer `noble-base.img` rend les VM en copy-on-write inutilisables.
 - Commandes réseau de base : `ip -br a`, `ip r`, `resolvectl status`, `ss -tulpn`, `dig`, `tracepath`.
+- `/etc/group` = groupes, `/etc/passwd` = utilisateurs. Ne pas nommer un utilisateur `admin` sur Ubuntu.
+- Cloud-init ne s'exécute qu'une fois par instance (nouveau disque ou `cloud-init clean` pour rejouer).
+- `sshd` : première valeur lue gagne ; `sshd_config.d/` lu par ordre alphabétique → préfixes à 2 chiffres. Vérifier avec `sshd -T`.
+- YAML valide ≠ cloud-init valide (`writes_files` ignoré sans erreur).
+- Toujours `shellcheck` avant d'exécuter un script Bash.
