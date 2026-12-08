@@ -30,7 +30,7 @@ Contexte et mémoire du projet d'apprentissage **Administration système & rése
 | Docker | 172.17–19.0.0/16 |
 | **Réseau du lab** | `lab-net` — 10.10.10.0/24, NAT, bridge `virbr10`, passerelle 10.10.10.1, DHCP .100–.200, autostart |
 | Image de base | `noble-base.img` (Ubuntu 24.04 cloud image) — **ne pas supprimer** (backing file des VM) |
-| VM | `srv01` — utilisateur `sysadmin` (sudo), disque `/var/lib/libvirt/images/srv01.qcow2` en copy-on-write, recréée par `lab/vms/create-srv01.sh` ; IP DHCP variable (dernière : 10.10.10.130) |
+| VM | `srv01` — utilisateur `sysadmin` (sudo), disque `/var/lib/libvirt/images/srv01.qcow2` en copy-on-write, recréée par `lab/vms/create-srv01.sh` ; IP **réservée 10.10.10.10** (MAC fixe `52:54:00:10:10:0a`, nom DNS `srv01` via 10.10.10.1). Utilisateur de test `alice`, groupe `devops`, dossier partagé `/srv/projet` (2770) |
 
 ## 4. Structure du dépôt
 
@@ -62,8 +62,9 @@ Statut : ✅ fait · 🟡 en cours · ⬜ à faire
 - ✅ J02 : accès SSH à srv01 (conflit avec le groupe `admin` → utilisateur `sysadmin`)
 - ✅ J02 : durcissement SSH (`/etc/ssh/sshd_config.d/05-hardening.conf`), automatisé via `write_files` cloud-init
 - ✅ J02 : script `lab/vms/create-srv01.sh` (recréation idempotente, testé)
-- ⬜ **J03 : réservation DHCP (IP fixe pour srv01 dans `lab-net`)**
-- ⬜ Utilisateurs, groupes, permissions, sudo
+- ✅ J03 : réservation DHCP (srv01 = 10.10.10.10, MAC fixe), script mis à jour (vérif. IP, `ssh-keygen -R`)
+- ✅ J03 : utilisateurs, groupes, permissions, setgid (dossier partagé)
+- ⬜ **J04 : sudo (`visudo`, `sudoers.d`), umask, sticky bit**
 - ⬜ systemd (services, timers), journald, logs
 - ⬜ Paquets, disques, LVM, montage
 - ⬜ Pare-feu (nftables/ufw), DNS (resolver, serveur local), DHCP
@@ -86,9 +87,9 @@ Statut : ✅ fait · 🟡 en cours · ⬜ à faire
 
 ## 7. Points ouverts
 
-- L'IP de srv01 change à chaque recréation → réservation DHCP dans `lab-net` (J03).
+- `lab/network/lab-net.xml` à mettre à jour avec la réservation `<host .../>`.
 - 117 mises à jour en attente sur srv01 → partie « Paquets ». Ne pas lancer `do-release-upgrade`.
-- Script : ajouter `cloud-init schema -c` sur le user-data et `ssh-keygen -R` de l'ancienne IP.
+- Script : ajouter `cloud-init schema -c` sur le user-data ; rendre silencieux `virsh destroy` sur VM arrêtée.
 
 ## 8. Journal des séances
 
@@ -97,6 +98,7 @@ Statut : ✅ fait · 🟡 en cours · ⬜ à faire
 | J01 | 29/11/2026 | Révision réseau, sous-réseaux, `lab-net`, image de base, srv01 créée. Blocage SSH. |
 | — | 30/11 → 06/12 | Pause (manque de temps). |
 | J02 | 07/12/2026 | Blocage SSH résolu (`admin` → `sysadmin`), durcissement SSH, script `create-srv01.sh` testé. Récap : `notes/J02.md`. |
+| J03 | 08/12/2026 | Réservation DHCP 10.10.10.10 + MAC fixe, script vérifie l'IP, utilisateurs/groupes, `usermod -aG`, setgid. Récap : `notes/J03.md`. |
 
 ## 9. Points à retenir
 
@@ -109,3 +111,6 @@ Statut : ✅ fait · 🟡 en cours · ⬜ à faire
 - `sshd` : première valeur lue gagne ; `sshd_config.d/` lu par ordre alphabétique → préfixes à 2 chiffres. Vérifier avec `sshd -T`.
 - YAML valide ≠ cloud-init valide (`writes_files` ignoré sans erreur).
 - Toujours `shellcheck` avant d'exécuter un script Bash.
+- Le DHCP identifie une machine par sa **MAC** → fixer la MAC dans `virt-install`. Réserver hors de la plage dynamique.
+- **Toujours `usermod -aG`** (`-G` seul retire `sudo`). Groupes rechargés seulement à la reconnexion.
+- Dossier partagé : `chown root:groupe` + `chmod 2770` (setgid → héritage du groupe).

@@ -12,6 +12,8 @@ DISK="$IMAGES_DIR/$VM.qcow2"
 DISK_SIZE="20G"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 USER_DATA="$SCRIPT_DIR/$VM-user-data.yaml"
+MAC_ADDRESS="52:54:00:10:10:0a"
+EXPECTED_IP="10.10.10.10"
 
 # --- 1. Prérequis ---
 if [[ ! -f "$BASE_IMG" ]]; then
@@ -44,14 +46,23 @@ sudo qemu-img create -f qcow2 \
 # --- 4. Création de la VM ---
 virt-install --name "$VM" --memory 2048 --vcpus 2 \
   --disk path="$DISK",format=qcow2 --import --os-variant ubuntu24.04 \
-  --network network="$NETWORK" --cloud-init user-data="$USER_DATA" --noautoconsole
+  --network network="$NETWORK",model=virtio,mac="$MAC_ADDRESS" \
+  --cloud-init user-data="$USER_DATA" --noautoconsole
 
-# --- 5. Attente de l'IP (60 s maximum) ---
+  # --- 5. Nettoyage de l'ancienne empreinte SSH (la clé d'hôte change à chaque recréation) ---
+ssh-keygen -R "$EXPECTED_IP" >/dev/null 2>&1 || true
+
+# --- 6. Attente de l'IP (60 s maximum) ---
 for _ in $(seq 1 30); do
   IP=$(virsh domifaddr "$VM" | awk '/ipv4/ {print $4}' | cut -d/ -f1)
   if [[ -n "$IP" ]]; then
-    echo "$VM est prête : $IP"
-    exit 0
+    if [[ "$IP" == "$EXPECTED_IP" ]]; then
+      echo "$VM est prête : $IP"
+      exit 0
+    else
+      echo "ERREUR : réservation DHCP non appliquée : reçu $IP, attendu $EXPECTED_IP" >&2
+      exit 1
+    fi
   fi
   sleep 2
 done
